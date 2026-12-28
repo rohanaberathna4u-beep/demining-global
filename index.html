@@ -1,0 +1,1139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#1b2621" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Demining GIS Global" />
+  <title>Humanitarian Demining Field GIS — Global Edition</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.11.0/proj4.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <style>
+    body { margin: 0; font-family: Arial, sans-serif; background: #eef1ef; color: #1a1a1a; }
+    #map { height: 60vh; min-height: 340px; width: 100%; background: #dce5df; transition: height 0.2s ease, background-color 0.2s ease; }
+    #map.offline-grid-mode { background: #f3f6f4; }
+    #map.offline-grid-mode .leaflet-tile-pane { opacity: 0.12; }
+    .status-bar { display: flex; justify-content: space-between; align-items: center; background: #1b2621; color: #fff; padding: 6px 10px; font-size: 11px; flex-wrap: wrap; gap: 6px; }
+    .brand-title { font-weight: bold; color: #ffd60a; font-size: 12px; }
+    .badge { padding: 2px 7px; border-radius: 10px; font-weight: bold; font-size: 10.5px; }
+    .badge-on { background: #28a745; color: #fff; }
+    .badge-off { background: #dc3545; color: #fff; }
+    .btn-hq { background: #ffd60a; color: #111827; padding: 2px 8px; border-radius: 8px; font-weight: bold; text-decoration: none; margin-left: 4px; display: inline-block; }
+    .summary-strip { display: flex; justify-content: space-around; flex-wrap: wrap; gap: 4px; background: #2c3e35; color: #fff; padding: 5px 6px; font-size: 11px; font-weight: bold; }
+    .summary-strip span b { color: #ffd60a; }
+    .panel { padding: 8px 10px; background: #eef1ef; border-top: 2px solid #2c3e35; }
+    .row { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 7px; align-items: center; }
+    select, input, button { padding: 7px 8px; font-size: 13px; border-radius: 4px; }
+    select, input { border: 1px solid #99a39e; background: #fff; }
+    button { cursor: pointer; border: none; color: #fff; background: #1f4e78; font-weight: 600; }
+    .btn-green { background: #1e7e34; }
+    .btn-red { background: #b02a37; }
+    .btn-purple { background: #5a32a3; }
+    .btn-orange { background: #c25900; }
+    .btn-dark { background: #2c3e35; }
+    .btn-teal { background: #0d6efd; }
+    .btn-wa { background: #16a34a; color: #fff; padding: 4px 8px; font-size: 11px; text-decoration: none; border-radius: 4px; display: inline-block; margin-top: 5px; font-weight: bold; }
+    .btn-status { background: #d97706; color: #fff; padding: 4px 7px; font-size: 11px; border-radius: 4px; border: none; margin-top: 5px; margin-left: 4px; cursor: pointer; font-weight: bold; }
+    .btn-print { background: #111827; border: 1px solid #4b5563; }
+    .btn-del { background: #dc3545; padding: 4px 8px; font-size: 11px; margin-left: 6px; flex-shrink: 0; }
+    .grid-label { background: rgba(255, 255, 255, 0.95); border: 1px solid #1b2621; border-radius: 3px; padding: 1px 3px; font-size: 9px; font-weight: bold; color: #1b2621; white-space: nowrap; }
+    .tp-label { background: #111827; color: #fff; border: 1px solid #ffd60a; border-radius: 3px; padding: 1px 4px; font-size: 9.5px; font-weight: bold; white-space: nowrap; display: inline-block; text-align: center; }
+    .bearing-label { background: rgba(255, 255, 255, 0.96); color: #0f172a; border: 1px solid #1f4e78; border-radius: 3px; padding: 1px 3px; font-size: 8.5px; font-weight: bold; white-space: nowrap; cursor: pointer; }
+    .hazard-photo-icon { display: flex; align-items: center; justify-content: center; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.55)); }
+    .box-card { background: #dfe6e2; padding: 6px 8px; border-radius: 5px; border: 1px solid #bcc7c1; margin-bottom: 7px; }
+    .box-title { font-size: 11px; font-weight: bold; color: #1b2621; margin-bottom: 4px; }
+    .layer-checks { display: flex; gap: 7px; flex-wrap: wrap; font-size: 11px; font-weight: bold; align-items: center; }
+    .layer-checks label { display: flex; align-items: center; gap: 3px; cursor: pointer; }
+    .legend-bar { display: flex; gap: 8px; flex-wrap: wrap; font-size: 10.5px; background: #fff; padding: 5px 8px; border-radius: 4px; border: 1px solid #ccc; margin-bottom: 7px; align-items: center; }
+    .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 3px; vertical-align: middle; }
+    #draftInfo, #calcResult, #twoPtResult, #photoStatus { font-size: 11px; color: #1f4e78; font-weight: bold; margin-top: 4px; }
+    #draftInfo { color: #8a3c00; display: none; }
+    #log { max-height: 175px; overflow-y: auto; font-size: 12px; background: #fff; padding: 6px; border: 1px solid #ccc; line-height: 1.45; }
+    .log-item { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1px solid #eee; padding: 5px 0; }
+    .status-tag { display: inline-block; padding: 1px 5px; border-radius: 4px; font-size: 10px; font-weight: bold; color: #fff; margin-left: 4px; }
+    .st-pending { background: #dc2626; }
+    .st-cleared { background: #16a34a; }
+    .thumb-img { max-width: 90px; max-height: 65px; border-radius: 4px; border: 1px solid #999; margin-top: 4px; display: block; }
+    .popup-img { max-width: 170px; max-height: 125px; border-radius: 4px; margin-top: 5px; display: block; border: 1px solid #888; }
+    #printHeader { display: none; }
+    .app-footer {
+      margin-top: 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      background: #1b2621; color: #e5e7eb; padding: 10px 12px; border-radius: 6px; flex-wrap: wrap;
+    }
+
+    @media print {
+      @page { size: auto; margin: 6mm; }
+      body { background: #fff; }
+      .no-print, .btn-del, .leaflet-control-zoom, .leaflet-control-layers { display: none !important; }
+      #printHeader { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-bottom: 1.5px solid #000; margin-bottom: 5px; }
+      #printHeader h3 { font-size: 13px; margin: 0; }
+      #map { height: 74vh !important; min-height: 430px !important; border: 1.5px solid #000; }
+      .legend-bar { padding: 3px 6px; margin-bottom: 5px; font-size: 10px; }
+      .panel { border: none; background: #fff; padding: 4px 0; }
+      #log { max-height: none; overflow: visible; border: 1px solid #999; font-size: 11px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="printHeader">
+    <div>
+      <h3>HUMANITARIAN DEMINING FIELD GIS REPORT — GLOBAL EDITION</h3>
+      <div id="printMeta" style="font-size:11px; margin-top:2px;"></div>
+    </div>
+  </div>
+
+  <div class="status-bar no-print">
+    <span class="brand-title">DEMINING FIELD GIS — GLOBAL | <span id="netStatus">Online</span></span>
+    <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+      <select id="langSelect" onchange="switchLanguage()" style="padding:2px 5px; font-size:11px; border-radius:6px; font-weight:bold;">
+        <option value="en">English</option>
+        <option value="si">සිංහල</option>
+      </select>
+      <span id="syncStatus" class="badge badge-off">Cloud: Local Demo</span>
+      <a href="../admin.html" class="btn-hq">HQ Admin</a>
+    </div>
+  </div>
+
+  <!-- Daily Summary Counter -->
+  <div class="summary-strip" id="summaryStrip">
+    <span>AP: <b id="cntAP">0</b></span>
+    <span>AT: <b id="cntAT">0</b></span>
+    <span>UXO: <b id="cntUXO">0</b></span>
+    <span>Hazard: <b id="cntHaz">0 m²</b></span>
+    <span>Cleared: <b id="cntClr">0 m²</b></span>
+  </div>
+
+  <div id="map"></div>
+
+  <div class="panel">
+    <div class="legend-bar">
+      <span><i class="dot" style="background:#dc2626;"></i>Hazard</span>
+      <span><i class="dot" style="background:#16a34a;"></i>Cleared/Lane</span>
+      <span><i class="dot" style="background:#f97316;"></i>Mechanical</span>
+      <span><i class="dot" style="background:#9333ea;"></i>MDD</span>
+      <span><i class="dot" style="background:#0891b2;"></i>BAC</span>
+      <span><i class="dot" style="background:#ec4899;"></i>Area Red.</span>
+      <span><i class="dot" style="background:#eab308; border:1px solid #333;"></i>AP</span>
+      <span><i class="dot" style="background:#2563eb;"></i>AT</span>
+      <span><i class="dot" style="background:#facc15; border:2px solid #dc2626;"></i>UXO</span>
+    </div>
+
+    <div class="row no-print">
+      <input id="team" type="text" list="teamList" placeholder="Team / Site Name (e.g. SHA-01)" value="Site-1" style="width:155px; font-weight:bold;" />
+      <datalist id="teamList">
+        <option value="Team 1"></option>
+        <option value="Team 2"></option>
+        <option value="Site A"></option>
+        <option value="Site B"></option>
+      </datalist>
+      <select id="type" onchange="updateSubTypeOptions()">
+        <option value="Hazard Area">Hazard Area (Red)</option>
+        <option value="Cleared Area">Cleared Area - Manual (Green)</option>
+        <option value="Mechanical">Mechanical (Orange)</option>
+        <option value="MDD / Dog">MDD / Dog Team (Purple)</option>
+        <option value="BAC">BAC (Cyan)</option>
+        <option value="Area Reduction">Area Reduction (Pink)</option>
+        <option value="AP Mine">AP Mine (Yellow)</option>
+        <option value="AT Mine">AT Mine (Blue)</option>
+        <option value="UXO">UXO (Red + Yellow)</option>
+      </select>
+      <select id="itemModel" onchange="applyItemModelToNote()" title="Type / Model">
+        <option value="">-- Type / Model --</option>
+      </select>
+      <button class="btn-green" onclick="locateMe()">My GPS (Save)</button>
+      <button id="liveGpsBtn" class="btn-teal" onclick="toggleLiveGPS()">Follow Me: OFF</button>
+      <button id="gridToggleBtn" class="btn-purple" onclick="toggleGrid()">Grid: ON</button>
+      <button id="offGridBtn" class="btn-dark" onclick="toggleOfflineGridMode()">Off Grid: OFF</button>
+      <button id="redPinToggleBtn" class="btn-red" onclick="toggleRedPins()">Red Pin: ON</button>
+      <button id="allBearingsBtn" class="btn-teal" onclick="toggleAllPointBearings()">Pt Link: OFF</button>
+      <button id="brgLabelsToggleBtn" class="btn-green" onclick="toggleBearingLabels()">Brg Labels: ON</button>
+      <button id="bigMapBtn" class="btn-dark" onclick="toggleBigMap()">Big Map</button>
+    </div>
+
+    <div class="box-card no-print">
+      <div class="row" style="margin-bottom:5px;">
+        <select id="crsSelect" onchange="updateCoordPlaceholders()" style="min-width:125px;">
+          <option value="WGS84">WGS84 (Global Lat/Lon)</option>
+          <option value="UTM44N">UTM 44N (Sri Lanka)</option>
+          <option value="KANDAWALA">Kandawala (Sri Lanka)</option>
+        </select>
+        <input id="tpName" type="text" placeholder="Point ID (TP1)" style="width:95px; font-weight:bold;" />
+        <input id="easting" type="number" step="any" placeholder="Longitude (Lon)" style="flex:1; min-width:85px;" />
+        <input id="northing" type="number" step="any" placeholder="Latitude (Lat)" style="flex:1; min-width:85px;" />
+      </div>
+      <div class="row" style="margin-bottom:5px;">
+        <button onclick="goGrid()">Save Grid Pt</button>
+        <button class="btn-teal" onclick="jumpToGridOnly()">Search Grid (View)</button>
+        <button class="btn-orange" onclick="addGridVertex()">+ Grid Pt (Poly/Lane)</button>
+        <button id="drawPolyBtn" class="btn-dark" onclick="startPolygon()">Tap Polygon / Lane</button>
+        <button class="btn-teal" onclick="buildAutoPolygonFromSavedPoints()">Auto Polygon</button>
+        <button id="finishPolyBtn" class="btn-green" onclick="finishPolygon()" style="display:none;">Save Polygon</button>
+        <button id="finishLaneBtn" class="btn-green" onclick="finishLane()" style="display:none; background:#15803d;">Save 2m Lane</button>
+        <button id="undoPolyBtn" class="btn-purple" onclick="undoLastVertex()" style="display:none;">Undo Pt</button>
+        <button id="cancelPolyBtn" class="btn-red" onclick="cancelPolygon()" style="display:none;">Cancel</button>
+      </div>
+      <div class="row" style="margin-bottom:0; font-size:11px; font-weight:bold;">
+        <label>Lane Width (m):
+          <input id="laneWidth" type="number" step="0.5" min="0.5" value="2" style="width:60px; padding:4px; font-size:12px;" />
+        </label>
+        <span style="color:#4b5563;">(Mark 2+ points and tap <b>Save 2m Lane</b>)</span>
+      </div>
+      <div id="draftInfo">0 points marked.</div>
+    </div>
+
+    <div class="box-card no-print">
+      <div class="box-title">Point-to-Point Bearing &amp; Distance (Radial Plot)</div>
+      <div class="row" style="margin-bottom:5px;">
+        <select id="radialFrom" onchange="onRadialFromChange()" style="flex:1; min-width:130px;">
+          <option value="GRID">Start: Coord Input (Lon/E, Lat/N)</option>
+          <option value="LAST">Start: Last Saved Point</option>
+          <option value="MAP_CENTER">Start: Current Map Center</option>
+        </select>
+        <input id="radialBearing" type="number" step="any" min="0" max="360" placeholder="Bearing (°)" style="width:95px;" />
+        <input id="radialDist" type="number" step="any" min="0.1" placeholder="Dist (m)" style="width:95px;" />
+      </div>
+      <div class="row" style="margin-bottom:0;">
+        <button class="btn-teal" onclick="previewRadialPoint()">Preview / Calc</button>
+        <button class="btn-green" onclick="saveRadialPoint()">Save Point</button>
+        <button class="btn-orange" onclick="addRadialToPolygon()">+ Add to Polygon</button>
+      </div>
+      <div id="calcResult">Enter Start point, Bearing (°), and Distance (m) to calculate.</div>
+    </div>
+
+    <div class="box-card no-print">
+      <div class="box-title">Saved Two-Point Distance &amp; Bearing (A → B)</div>
+      <div class="row" style="margin-bottom:5px;">
+        <select id="ptASelect" style="flex:1; min-width:120px;">
+          <option value="">Select Point A</option>
+        </select>
+        <select id="ptBSelect" style="flex:1; min-width:120px;">
+          <option value="">Select Point B</option>
+        </select>
+      </div>
+      <div class="row" style="margin-bottom:0;">
+        <button class="btn-teal" onclick="measureTwoSavedPoints()">Measure A → B</button>
+        <button class="btn-dark" onclick="clearMeasureLine()">Clear Line</button>
+      </div>
+      <div id="twoPtResult">Select two saved points to measure distance and bearing.</div>
+    </div>
+
+    <div class="box-card no-print">
+      <div class="row" style="margin-bottom:4px;">
+        <input id="note" type="text" placeholder="Type / Model / Sector / SHA / Depth / Notes" style="flex:1; min-width:170px;" />
+        <button class="btn-purple" onclick="triggerPhotoCapture()">Attach Photo</button>
+        <button id="clearPhotoBtn" class="btn-red" onclick="clearPendingPhoto()" style="display:none;">X</button>
+        <input type="file" id="photoInput" accept="image/*" capture="environment" style="display:none;" onchange="handlePhotoSelected(event)" />
+      </div>
+      <div id="photoStatus" style="display:none;"></div>
+    </div>
+
+    <div class="box-card layer-checks no-print">
+      <span>Layers:</span>
+      <label><input type="checkbox" id="chkHazardArea" checked onchange="refreshAll()" /> Hazard</label>
+      <label><input type="checkbox" id="chkCleared" checked onchange="refreshAll()" /> Cleared/Lane</label>
+      <label><input type="checkbox" id="chkMech" checked onchange="refreshAll()" /> Mech</label>
+      <label><input type="checkbox" id="chkMDD" checked onchange="refreshAll()" /> MDD</label>
+      <label><input type="checkbox" id="chkBAC" checked onchange="refreshAll()" /> BAC</label>
+      <label><input type="checkbox" id="chkAreaRed" checked onchange="refreshAll()" /> Area Red.</label>
+      <label><input type="checkbox" id="chkAP" checked onchange="refreshAll()" /> AP</label>
+      <label><input type="checkbox" id="chkAT" checked onchange="refreshAll()" /> AT</label>
+      <label><input type="checkbox" id="chkUXO" checked onchange="refreshAll()" /> UXO</label>
+    </div>
+
+    <div class="row no-print">
+      <select id="filterTeam" onchange="refreshAll()" style="padding:5px; font-size:12px;">
+        <option value="ALL">All Teams / Sites</option>
+      </select>
+      <button class="btn-print" onclick="printMapReport()">Print / PDF</button>
+      <button class="btn-green" onclick="triggerImport()">Import KML/JSON</button>
+      <button class="btn-red" onclick="exportCSV()">CSV</button>
+      <button class="btn-teal" onclick="exportGeoJSON()">GeoJSON</button>
+      <button class="btn-dark" onclick="exportKML()">KML</button>
+      <input type="file" id="importFileInput" accept=".kml,.xml,.geojson,.json" style="display:none;" onchange="handleImportFile(event)" />
+    </div>
+
+    <div id="log">Ready. Select layers and record AP, AT, UXO, Polygons, and 2m Cleared Lanes.</div>
+
+    <!-- Clean Footer (No Photo) -->
+    <div class="app-footer">
+      <div>
+        <div style="font-size: 11px; color: #ffd60a; font-weight: bold;">Humanitarian Demining Field GIS | Innovated in Sri Lanka</div>
+        <div style="font-size: 12.5px; font-weight: bold;">Developer: Nalinda Aberathna</div>
+      </div>
+      <div style="font-size: 12px; display: flex; align-items: center; gap: 12px;">
+        <a href="tel:0764653280" style="color: #fff; text-decoration: none; font-weight: bold;">📞 0764653280</a>
+        <a href="https://wa.me/94764653280" target="_blank" rel="noopener noreferrer" style="color: #4ade80; text-decoration: none; font-weight: bold;">💬 WhatsApp</a>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Empty Firebase Config Template for International / NGO Deployment
+    const firebaseConfig = {
+      apiKey: "",
+      authDomain: "",
+      projectId: "",
+      storageBucket: "",
+      messagingSenderId: "",
+      appId: ""
+    };
+
+    let db = null;
+    if (firebaseConfig.apiKey && window.firebase) {
+      try {
+        firebase.initializeApp(firebaseConfig);
+        db = firebase.firestore();
+        db.enablePersistence({ synchronizeTabs: true }).catch(() => {});
+        document.getElementById('syncStatus').textContent = 'Cloud: Firebase Live';
+        document.getElementById('syncStatus').className = 'badge badge-on';
+      } catch (err) {}
+    }
+
+    const MODEL_OPTIONS = {
+      "AP Mine": ["P4 Mk1", "Type 72", "VS-50", "Rangan 99", "PMN", "AP (Other)"],
+      "AT Mine": ["TM-62", "TM-46", "TMRP-6", "AT (Other)"],
+      "UXO": ["Mortar Bomb", "Artillery Shell", "Grenade", "Submunition", "Rocket / RPG", "UXO (Other)"],
+      "Hazard Area": ["SHA", "CHA", "Danger Zone", "Area (Other)"],
+      "Cleared Area": ["Cleared Lane (2m)", "Cleared SHA", "Cleared CHA", "Manual Clearance"],
+      "Mechanical": ["Flail", "Tiller", "Excavator", "Mechanical (Other)"],
+      "MDD / Dog": ["MDD Search", "MDD Verification", "Dog Team"],
+      "BAC": ["Visual BAC", "Full BAC", "Surface Clearance"],
+      "Area Reduction": ["Technical Survey", "Area Reduction"]
+    };
+
+    function updateSubTypeOptions() {
+      const layerType = document.getElementById('type').value;
+      const modelSel = document.getElementById('itemModel');
+      const opts = MODEL_OPTIONS[layerType] || [];
+      modelSel.innerHTML = `<option value="">-- ${layerType} Model --</option>` +
+        opts.map(o => `<option value="${o}">${o}</option>`).join('');
+    }
+
+    function applyItemModelToNote() {
+      const modelVal = document.getElementById('itemModel').value;
+      if (!modelVal) return;
+      const noteEl = document.getElementById('note');
+      const current = noteEl.value.trim();
+      const tag = `Type: ${modelVal}`;
+      if (!current) noteEl.value = tag;
+      else if (!current.includes(tag)) noteEl.value = `${tag} | ${current}`;
+    }
+
+    updateSubTypeOptions();
+
+    function switchLanguage() {
+      const en = document.getElementById('langSelect').value === 'en';
+      document.getElementById('team').placeholder = en ? "Team / Site Name (e.g. SHA-01)" : "කණ්ඩායම / භූමිය (උදා: SHA-01)";
+      document.getElementById('note').placeholder = en ? "Type / Model / Sector / SHA / Depth / Notes" : "වර්ගය / ගැඹුර / අංශය / විස්තරය";
+      document.getElementById('tpName').placeholder = en ? "Point ID (TP1)" : "ලක්ෂ්‍යය (TP1)";
+      document.getElementById('calcResult').textContent = en ? "Enter Start point, Bearing (°), and Distance (m) to calculate." : "Start ලක්ෂ්‍යය, Bearing (°) සහ Distance (m) ඇතුළත් කර ගණනය කරන්න.";
+      document.getElementById('twoPtResult').textContent = en ? "Select two saved points to measure distance and bearing." : "Saved Points දෙකක් තෝරා දුර සහ Bearing මැන ගන්න.";
+      updateCoordPlaceholders();
+    }
+
+    function updateCoordPlaceholders() {
+      const crs = document.getElementById('crsSelect').value;
+      const en = document.getElementById('langSelect').value === 'en';
+      if (crs === 'WGS84') {
+        document.getElementById('easting').placeholder = en ? "Longitude (Lon)" : "දේශාංශ (Lon)";
+        document.getElementById('northing').placeholder = en ? "Latitude (Lat)" : "අක්ෂාංශ (Lat)";
+      } else {
+        document.getElementById('easting').placeholder = "Easting (m)";
+        document.getElementById('northing').placeholder = "Northing (m)";
+      }
+      drawGridLines();
+    }
+
+    function inputCoordsToLonLat(v1, v2) {
+      const crs = document.getElementById('crsSelect').value;
+      if (crs === 'WGS84') return [v1, v2];
+      const epsg = crs === 'UTM44N' ? 'EPSG:32644' : 'EPSG:5234';
+      return proj4(epsg, "EPSG:4326", [v1, v2]);
+    }
+
+    let offlineGridMode = false;
+    function updateOnlineStatus() {
+      const el = document.getElementById('netStatus');
+      const modeTag = offlineGridMode ? ' | Offline Grid' : '';
+      el.textContent = (navigator.onLine ? 'Online' : 'Offline') + modeTag;
+    }
+    window.addEventListener('online', updateOnlineStatus);
+    window.addEventListener('offline', updateOnlineStatus);
+    updateOnlineStatus();
+
+    if (typeof proj4 !== 'undefined') {
+      proj4.defs("EPSG:5234", "+proj=tmerc +lat_0=7.000471527777778 +lon_0=80.77171308333333 +k=0.9999238418 +x_0=200000 +y_0=200000 +a=6377276.345 +rf=300.8017 +towgs84=-0.973,1.03,0.178,0,0,0,0 +units=m +no_defs");
+      proj4.defs("EPSG:32644", "+proj=utm +zone=44 +datum=WGS84 +units=m +no_defs");
+    }
+
+    const googleHybrid = L.tileLayer('https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
+      maxZoom: 21, maxNativeZoom: 20, subdomains: ['mt0', 'mt1', 'mt2', 'mt3'], attribution: '&copy; Google Hybrid'
+    });
+    const googleSatellite = L.tileLayer('https://{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}', {
+      maxZoom: 21, maxNativeZoom: 20, subdomains: ['mt0', 'mt1', 'mt2', 'mt3'], attribution: '&copy; Google Satellite'
+    });
+    const osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 20, attribution: '&copy; OpenStreetMap'
+    });
+
+    const map = L.map('map', { center: [7.8731, 80.7718], zoom: 7, layers: [googleHybrid] });
+    L.control.layers({
+      "Google Hybrid (Roads + Sat)": googleHybrid,
+      "Google Satellite": googleSatellite,
+      "Street Map (OSM)": osmLayer
+    }).addTo(map);
+
+    function fixMapSize() { setTimeout(() => map.invalidateSize(), 150); }
+    window.addEventListener('load', fixMapSize);
+    window.addEventListener('resize', fixMapSize);
+    fixMapSize();
+
+    let bigMapActive = false;
+    function toggleBigMap() {
+      bigMapActive = !bigMapActive;
+      const mapEl = document.getElementById('map'), btn = document.getElementById('bigMapBtn');
+      if (bigMapActive) {
+        mapEl.style.height = '86vh'; btn.textContent = 'Normal Map'; btn.className = 'btn-orange';
+        mapEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else {
+        mapEl.style.height = '60vh'; btn.textContent = 'Big Map'; btn.className = 'btn-dark';
+      }
+      fixMapSize();
+    }
+
+    map.createPane('paneHazardArea').style.zIndex = 410;
+    map.createPane('paneCleared').style.zIndex = 425;
+    map.createPane('paneMarkers').style.zIndex = 445;
+
+    const gridLayer = L.layerGroup().addTo(map);
+    const recordsLayer = L.layerGroup().addTo(map);
+    const allBearingsLayer = L.layerGroup().addTo(map);
+    const radialPreviewLayer = L.layerGroup().addTo(map);
+    const measureLineLayer = L.layerGroup().addTo(map);
+    const liveGpsLayer = L.layerGroup().addTo(map);
+
+    let gridEnabled = true, showRedPins = true, showAllPointBearings = false, showBearingLabels = true, liveWatchId = null;
+
+    function toggleLiveGPS() {
+      const btn = document.getElementById('liveGpsBtn');
+      if (liveWatchId !== null) {
+        navigator.geolocation.clearWatch(liveWatchId); liveWatchId = null; liveGpsLayer.clearLayers();
+        btn.textContent = 'Follow Me: OFF'; btn.className = 'btn-teal'; return;
+      }
+      if (!navigator.geolocation) return alert('GPS not supported.');
+      btn.textContent = 'Follow Me: ON'; btn.className = 'btn-green';
+      liveWatchId = navigator.geolocation.watchPosition(pos => {
+        const lat = pos.coords.latitude, lon = pos.coords.longitude;
+        liveGpsLayer.clearLayers();
+        L.circleMarker([lat, lon], { radius: 8, color: '#fff', weight: 3, fillColor: '#2563eb', fillOpacity: 1, pane: 'paneMarkers' }).bindTooltip('Your Location', { direction: 'top' }).addTo(liveGpsLayer);
+        L.circle([lat, lon], { radius: Math.min(pos.coords.accuracy || 10, 50), color: '#2563eb', weight: 1, fillOpacity: 0.15, interactive: false }).addTo(liveGpsLayer);
+      }, () => alert('Unable to retrieve GPS.'), { enableHighAccuracy: true, maximumAge: 5000 });
+    }
+
+    function toggleRedPins() {
+      showRedPins = !showRedPins;
+      const btn = document.getElementById('redPinToggleBtn');
+      btn.textContent = showRedPins ? 'Red Pin: ON' : 'Red Pin: OFF';
+      btn.className = showRedPins ? 'btn-red' : 'btn-dark';
+      refreshAll();
+    }
+
+    function toggleOfflineGridMode() {
+      offlineGridMode = !offlineGridMode;
+      const mapEl = document.getElementById('map'), btn = document.getElementById('offGridBtn');
+      if (offlineGridMode) {
+        mapEl.classList.add('offline-grid-mode'); btn.textContent = 'Off Grid: ON'; btn.className = 'btn-orange';
+        if (!gridEnabled) { gridEnabled = true; document.getElementById('gridToggleBtn').textContent = 'Grid: ON'; }
+      } else {
+        mapEl.classList.remove('offline-grid-mode'); btn.textContent = 'Off Grid: OFF'; btn.className = 'btn-dark';
+      }
+      updateOnlineStatus(); drawGridLines();
+    }
+
+    function toggleBearingLabels() {
+      showBearingLabels = !showBearingLabels;
+      const btn = document.getElementById('brgLabelsToggleBtn');
+      btn.textContent = showBearingLabels ? 'Brg Labels: ON' : 'Brg Labels: OFF';
+      btn.className = showBearingLabels ? 'btn-green' : 'btn-red';
+      refreshAll();
+      if (drawingPolygon) redrawDraft();
+      if (lastMeasuredPair) drawTwoPointMeasure(lastMeasuredPair.pA, lastMeasuredPair.pB, false);
+    }
+
+    function drawGridLines() {
+      gridLayer.clearLayers();
+      if (!gridEnabled || typeof proj4 === 'undefined') return;
+      const zoom = map.getZoom();
+      if (zoom < (offlineGridMode ? 10 : 12)) return;
+      const crsVal = document.getElementById('crsSelect').value;
+      const activeCRS = crsVal === 'KANDAWALA' ? 'EPSG:5234' : 'EPSG:32644';
+      const step = zoom >= 16 ? 100 : 1000, isMinor = step === 100;
+      const b = map.getBounds();
+      const corners = [
+        proj4("EPSG:4326", activeCRS, [b.getWest(), b.getSouth()]),
+        proj4("EPSG:4326", activeCRS, [b.getEast(), b.getSouth()]),
+        proj4("EPSG:4326", activeCRS, [b.getWest(), b.getNorth()]),
+        proj4("EPSG:4326", activeCRS, [b.getEast(), b.getNorth()])
+      ];
+      const minE = Math.floor(Math.min(...corners.map(c => c[0])) / step) * step;
+      const maxE = Math.ceil(Math.max(...corners.map(c => c[0])) / step) * step;
+      const minN = Math.floor(Math.min(...corners.map(c => c[1])) / step) * step;
+      const maxN = Math.ceil(Math.max(...corners.map(c => c[1])) / step) * step;
+      if ((maxE - minE) / step > 45 || (maxN - minN) / step > 45) return;
+
+      const lineColor = offlineGridMode ? (isMinor ? '#1d4ed8' : '#0f172a') : (isMinor ? '#60a5fa' : '#fbbf24');
+      const lineWeight = offlineGridMode ? (isMinor ? 1.0 : 1.7) : (isMinor ? 0.8 : 1.4);
+      const labelStep = isMinor ? 500 : (zoom <= 12 ? 2000 : 1000);
+
+      for (let e = minE; e <= maxE; e += step) {
+        const [lon1, lat1] = proj4(activeCRS, "EPSG:4326", [e, minN]), [lon2, lat2] = proj4(activeCRS, "EPSG:4326", [e, maxN]);
+        L.polyline([[lat1, lon1], [lat2, lon2]], { color: lineColor, weight: lineWeight, opacity: 0.75, dashArray: isMinor ? '3,3' : null, interactive: false }).addTo(gridLayer);
+        if (e % labelStep === 0) {
+          const [lLon, lLat] = proj4(activeCRS, "EPSG:4326", [e, minN + (maxN - minN) * 0.08]);
+          L.marker([lLat, lLon], { interactive: false, icon: L.divIcon({ className: '', html: `<div class="grid-label">${Math.round(e)}E</div>`, iconSize: [50, 14] }) }).addTo(gridLayer);
+        }
+      }
+      for (let n = minN; n <= maxN; n += step) {
+        const [lon1, lat1] = proj4(activeCRS, "EPSG:4326", [minE, n]), [lon2, lat2] = proj4(activeCRS, "EPSG:4326", [maxE, n]);
+        L.polyline([[lat1, lon1], [lat2, lon2]], { color: lineColor, weight: lineWeight, opacity: 0.75, dashArray: isMinor ? '3,3' : null, interactive: false }).addTo(gridLayer);
+        if (n % labelStep === 0) {
+          const [lLon, lLat] = proj4(activeCRS, "EPSG:4326", [minE + (maxE - minE) * 0.06, n]);
+          L.marker([lLat, lLon], { interactive: false, icon: L.divIcon({ className: '', html: `<div class="grid-label">${Math.round(n)}N</div>`, iconSize: [56, 14] }) }).addTo(gridLayer);
+        }
+      }
+    }
+
+    function toggleGrid() { gridEnabled = !gridEnabled; document.getElementById('gridToggleBtn').textContent = gridEnabled ? 'Grid: ON' : 'Grid: OFF'; drawGridLines(); }
+    map.on('moveend zoomend', drawGridLines); drawGridLines();
+
+    function getUTMDetails(lat, lon) {
+      if (typeof proj4 === 'undefined') return { utmE: 0, utmN: 0, grid6: '', grid8: '' };
+      const [easting, northing] = proj4("EPSG:4326", "EPSG:32644", [lon, lat]);
+      const eStr = Math.floor(easting).toString().padStart(6, '0'), nStr = Math.floor(northing).toString().padStart(7, '0');
+      const e5 = eStr.slice(1, 6), n5 = nStr.slice(2, 7);
+      return { utmE: Math.round(easting), utmN: Math.round(northing), grid6: e5.slice(0, 3) + n5.slice(0, 3), grid8: e5.slice(0, 4) + n5.slice(0, 4) };
+    }
+
+    function computeLegBearingAndDistance(p1, p2) {
+      const distM = map.distance([p1.lat, p1.lng], [p2.lat, p2.lng]);
+      const rad = Math.PI / 180;
+      const dLon = (p2.lng - p1.lng) * rad;
+      const y = Math.sin(dLon) * Math.cos(p2.lat * rad);
+      const x = Math.cos(p1.lat * rad) * Math.sin(p2.lat * rad) - Math.sin(p1.lat * rad) * Math.cos(p2.lat * rad) * Math.cos(dLon);
+      let deg = (Math.atan2(y, x) * 180) / Math.PI;
+      if (deg < 0) deg += 360;
+      return {
+        distM, distStr: distM >= 1000 ? (distM / 1000).toFixed(2) + ' km' : distM.toFixed(1) + ' m',
+        bearingStr: String(Math.round(deg) % 360).padStart(3, '0') + '°',
+        backBearingStr: String(Math.round((deg + 180) % 360)).padStart(3, '0') + '°'
+      };
+    }
+
+    function getPolygonLegs(latLngs) {
+      if (!Array.isArray(latLngs) || latLngs.length < 2) return [];
+      const legs = [], legCount = latLngs.length === 2 ? 1 : latLngs.length;
+      for (let i = 0; i < legCount; i++) {
+        const a = latLngs[i], b = latLngs[(i + 1) % latLngs.length], info = computeLegBearingAndDistance(a, b);
+        legs.push({ from: a.name || `TP${i + 1}`, to: b.name || `TP${((i + 1) % latLngs.length) + 1}`, distM: info.distM, distStr: info.distStr, bearingStr: info.bearingStr, midLat: (a.lat + b.lat) / 2, midLng: (a.lng + b.lng) / 2 });
+      }
+      return legs;
+    }
+
+    function toggleAllPointBearings() {
+      showAllPointBearings = !showAllPointBearings;
+      const btn = document.getElementById('allBearingsBtn');
+      btn.textContent = showAllPointBearings ? 'Pt Link: ON' : 'Pt Link: OFF';
+      btn.className = showAllPointBearings ? 'btn-green' : 'btn-teal';
+      renderAllPointBearings(getFilteredRecords());
+    }
+
+    function renderAllPointBearings(filteredList) {
+      allBearingsLayer.clearLayers();
+      if (!showAllPointBearings) return;
+      const pts = filteredList.filter(r => r.geomType !== 'polygon' && typeof r.lat === 'number').map((r, i) => ({ lat: r.lat, lng: r.lon, name: r.tpName || `Pt${i + 1}` }));
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i], b = pts[i + 1], info = computeLegBearingAndDistance(a, b);
+        L.polyline([[a.lat, a.lng], [b.lat, b.lng]], { color: '#38bdf8', weight: 2, dashArray: '4,4', interactive: false }).addTo(allBearingsLayer);
+        if (showBearingLabels) {
+          L.marker([(a.lat + b.lat) / 2, (a.lng + b.lng) / 2], {
+            icon: L.divIcon({ className: '', html: `<div class="bearing-label">${a.name}→${b.name}: ${info.distStr} @ ${info.bearingStr}</div>`, iconSize: [140, 15] })
+          }).addTo(allBearingsLayer);
+        }
+      }
+    }
+
+    function getHazardPhotoIcon(type) {
+      if (type === 'AP Mine') return L.divIcon({ className: 'hazard-photo-icon', iconSize: [28, 28], iconAnchor: [14, 14], html: `<svg width="28" height="28" viewBox="0 0 28 28"><circle cx="14" cy="14" r="11" fill="#eab308" stroke="#111827" stroke-width="2"/><circle cx="14" cy="14" r="4" fill="#111827"/><text x="14" y="26" text-anchor="middle" font-size="8" font-weight="bold" fill="#111827">AP</text></svg>` });
+      if (type === 'AT Mine') return L.divIcon({ className: 'hazard-photo-icon', iconSize: [28, 28], iconAnchor: [14, 14], html: `<svg width="28" height="28" viewBox="0 0 28 28"><rect x="3" y="3" width="22" height="18" rx="4" fill="#2563eb" stroke="#0f172a" stroke-width="2"/><circle cx="14" cy="12" r="4" fill="#ffffff"/><text x="14" y="27" text-anchor="middle" font-size="8" font-weight="bold" fill="#1e3a8a">AT</text></svg>` });
+      if (type === 'UXO') return L.divIcon({ className: 'hazard-photo-icon', iconSize: [30, 30], iconAnchor: [15, 15], html: `<svg width="30" height="30" viewBox="0 0 30 30"><polygon points="15,2 28,22 2,22" fill="#facc15" stroke="#dc2626" stroke-width="2.5"/><line x1="15" y1="8" x2="15" y2="16" stroke="#dc2626" stroke-width="2.5"/><circle cx="15" cy="19.5" r="1.5" fill="#dc2626"/><text x="15" y="29.5" text-anchor="middle" font-size="7.5" font-weight="bold" fill="#dc2626">UXO</text></svg>` });
+      return null;
+    }
+
+    function getLayerStyle(type) {
+      if (type === 'Cleared Area') return { stroke: '#15803d', fill: '#16a34a', fillOpacity: 0.45, weight: 2.5, pane: 'paneCleared' };
+      if (type === 'Mechanical') return { stroke: '#c2410c', fill: '#f97316', fillOpacity: 0.42, weight: 2.5, pane: 'paneCleared' };
+      if (type === 'MDD / Dog') return { stroke: '#6b21a8', fill: '#9333ea', fillOpacity: 0.42, weight: 2.5, pane: 'paneCleared' };
+      if (type === 'BAC') return { stroke: '#155e75', fill: '#0891b2', fillOpacity: 0.42, weight: 2.5, pane: 'paneCleared' };
+      if (type === 'Area Reduction') return { stroke: '#9d174d', fill: '#ec4899', fillOpacity: 0.42, weight: 2.5, pane: 'paneCleared' };
+      if (type === 'Hazard Area' || type === 'SHA / CHA') return { stroke: '#ef4444', fill: '#dc2626', fillOpacity: 0.30, weight: 2.5, pane: 'paneHazardArea' };
+      if (type === 'AP Mine') return { stroke: '#854d0e', fill: '#eab308', fillOpacity: 0.95, weight: 2, pane: 'paneMarkers' };
+      if (type === 'AT Mine') return { stroke: '#1e3a8a', fill: '#2563eb', fillOpacity: 0.95, weight: 2, pane: 'paneMarkers' };
+      if (type === 'UXO') return { stroke: '#dc2626', fill: '#facc15', fillOpacity: 0.95, weight: 3.5, pane: 'paneMarkers' };
+      return { stroke: '#b91c1c', fill: '#dc2626', fillOpacity: 0.85, weight: 2, pane: 'paneMarkers' };
+    }
+
+    function computeAreaSqm(latLngs) {
+      if (!latLngs || latLngs.length < 3) return 0;
+      let area = 0; const rad = Math.PI / 180, R = 6378137;
+      for (let i = 0; i < latLngs.length; i++) {
+        const p1 = latLngs[i], p2 = latLngs[(i + 1) % latLngs.length];
+        area += (p2.lng - p1.lng) * rad * (2 + Math.sin(p1.lat * rad) + Math.sin(p2.lat * rad));
+      }
+      return Math.abs(area * R * R / 2);
+    }
+
+    function buildLanePolygon(points, widthM) {
+      const half = (widthM || 2) / 2;
+      const utmPts = points.map(p => proj4("EPSG:4326", "EPSG:32644", [p.lng, p.lat]));
+      const leftSide = [], rightSide = [];
+      for (let i = 0; i < utmPts.length; i++) {
+        let dx = 0, dy = 0;
+        if (i < utmPts.length - 1) { dx += utmPts[i + 1][0] - utmPts[i][0]; dy += utmPts[i + 1][1] - utmPts[i][1]; }
+        if (i > 0) { dx += utmPts[i][0] - utmPts[i - 1][0]; dy += utmPts[i][1] - utmPts[i - 1][1]; }
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len, ny = dx / len;
+        leftSide.push([utmPts[i][0] + nx * half, utmPts[i][1] + ny * half]);
+        rightSide.push([utmPts[i][0] - nx * half, utmPts[i][1] - ny * half]);
+      }
+      return [...leftSide, ...rightSide.reverse()].map((pt, idx) => {
+        const [lon, lat] = proj4("EPSG:32644", "EPSG:4326", pt);
+        return { lat, lng: lon, name: `L${idx + 1}` };
+      });
+    }
+
+    let pendingPhotoDataUrl = '';
+    function triggerPhotoCapture() { document.getElementById('photoInput').click(); }
+    function clearPendingPhoto() {
+      pendingPhotoDataUrl = ''; document.getElementById('photoInput').value = '';
+      document.getElementById('photoStatus').style.display = 'none';
+      document.getElementById('clearPhotoBtn').style.display = 'none';
+    }
+    function handlePhotoSelected(event) {
+      const file = event.target.files && event.target.files[0]; if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        const img = new Image();
+        img.onload = function() {
+          const maxDim = 640; let w = img.width, h = img.height;
+          if (w > maxDim || h > maxDim) { if (w > h) { h = Math.round((h * maxDim) / w); w = maxDim; } else { w = Math.round((w * maxDim) / h); h = maxDim; } }
+          const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
+          canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+          pendingPhotoDataUrl = canvas.toDataURL('image/jpeg', 0.68);
+          document.getElementById('photoStatus').textContent = `Photo attached (${file.name})`;
+          document.getElementById('photoStatus').style.display = 'block';
+          document.getElementById('clearPhotoBtn').style.display = 'inline-block';
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    let records = JSON.parse(localStorage.getItem('demining_global_records_v1') || '[]');
+    if (db) {
+      db.collection('demining_records').orderBy('time', 'asc').onSnapshot(snapshot => {
+        const cloudList = [];
+        snapshot.forEach(doc => cloudList.push(doc.data()));
+        records = cloudList;
+        localStorage.setItem('demining_global_records_v1', JSON.stringify(records));
+        refreshAll();
+      });
+    }
+
+    function persistNewRecord(rec) {
+      records.push(rec);
+      localStorage.setItem('demining_global_records_v1', JSON.stringify(records));
+      refreshAll();
+      if (db) {
+        const cloudRec = { ...rec };
+        if (cloudRec.coords) cloudRec.coords = cloudRec.coords.map(c => ({ lat: c[0], lon: c[1], name: c[2] || '' }));
+        db.collection('demining_records').doc(rec.id).set(cloudRec).catch(() => {});
+      }
+    }
+
+    function toggleItemStatus(id) {
+      const idx = records.findIndex(r => r.id === id); if (idx < 0) return;
+      const newStatus = records[idx].status === 'Cleared' ? 'Pending' : 'Cleared';
+      records[idx].status = newStatus;
+      localStorage.setItem('demining_global_records_v1', JSON.stringify(records));
+      refreshAll();
+      if (db) db.collection('demining_records').doc(id).update({ status: newStatus }).catch(() => {});
+    }
+
+    function deleteRecord(id) {
+      if (!confirm('Delete this record?')) return;
+      records = records.filter(r => r.id !== id);
+      localStorage.setItem('demining_global_records_v1', JSON.stringify(records));
+      refreshAll();
+      if (db) db.collection('demining_records').doc(id).delete().catch(() => {});
+    }
+
+    function normalizeCoords(coords) {
+      if (!Array.isArray(coords)) return [];
+      return coords.map(c => Array.isArray(c) ? c : [c.lat, c.lon, c.name || '']);
+    }
+
+    function updateSummaryStrip(list) {
+      let ap = 0, at = 0, uxo = 0, hazArea = 0, clrArea = 0;
+      const clrTypes = ['Cleared Area', 'Mechanical', 'MDD / Dog', 'BAC', 'Area Reduction'];
+      list.forEach(r => {
+        if (r.type === 'AP Mine') ap++;
+        else if (r.type === 'AT Mine') at++;
+        else if (r.type === 'UXO') uxo++;
+        else if (r.geomType === 'polygon' && (r.type === 'Hazard Area' || r.type === 'SHA / CHA')) hazArea += (r.areaSqm || 0);
+        else if (r.geomType === 'polygon' && clrTypes.includes(r.type)) clrArea += (r.areaSqm || 0);
+      });
+      document.getElementById('cntAP').textContent = ap;
+      document.getElementById('cntAT').textContent = at;
+      document.getElementById('cntUXO').textContent = uxo;
+      document.getElementById('cntHaz').textContent = `${Math.round(hazArea).toLocaleString()} m²`;
+      document.getElementById('cntClr').textContent = `${Math.round(clrArea).toLocaleString()} m²`;
+    }
+
+    function updateSiteFilterDropdown() {
+      const filterSel = document.getElementById('filterTeam'), currentVal = filterSel.value;
+      const names = [...new Set(records.map(r => r.team).filter(Boolean))].sort();
+      filterSel.innerHTML = '<option value="ALL">All Teams / Sites</option>' + names.map(n => `<option value="${n}">${n}</option>`).join('');
+      if (names.includes(currentVal) || currentVal === 'ALL') filterSel.value = currentVal;
+      const dl = document.getElementById('teamList');
+      if (dl) dl.innerHTML = names.map(n => `<option value="${n}"></option>`).join('');
+    }
+
+    function updateTwoPointDropdowns() {
+      const selA = document.getElementById('ptASelect'), selB = document.getElementById('ptBSelect');
+      const prevA = selA.value, prevB = selB.value;
+      const opts = ['<option value="">Select Point</option>'];
+      records.forEach((r, idx) => {
+        if (r.geomType !== 'polygon' && typeof r.lat === 'number') opts.push(`<option value="${r.id}">${r.tpName || 'Pt ' + (idx + 1)} (${r.team} - ${r.type})</option>`);
+        else if (r.geomType === 'polygon') normalizeCoords(r.coords).forEach((c, vIdx) => opts.push(`<option value="${r.id}::${vIdx}">${c[2] || `TP${vIdx + 1}`} [${r.note || r.type}]</option>`));
+      });
+      selA.innerHTML = opts.join(''); selB.innerHTML = opts.join('');
+      if (prevA) selA.value = prevA; if (prevB) selB.value = prevB;
+    }
+
+    function resolveSelectedPoint(val) {
+      if (!val) return null;
+      if (val.includes('::')) {
+        const [recId, vIdxStr] = val.split('::'), r = records.find(item => item.id === recId); if (!r) return null;
+        const c = normalizeCoords(r.coords)[parseInt(vIdxStr, 10)];
+        return c ? { lat: c[0], lng: c[1], name: c[2] || 'TP' } : null;
+      }
+      const r = records.find(item => item.id === val);
+      return (r && typeof r.lat === 'number') ? { lat: r.lat, lng: r.lon, name: r.tpName || r.type } : null;
+    }
+
+    let lastMeasuredPair = null;
+    function drawTwoPointMeasure(pA, pB, shouldFit) {
+      const info = computeLegBearingAndDistance(pA, pB);
+      measureLineLayer.clearLayers();
+      const line = L.polyline([[pA.lat, pA.lng], [pB.lat, pB.lng]], { color: '#c084fc', weight: 3, dashArray: '6,4' }).addTo(measureLineLayer);
+      if (showBearingLabels) {
+        L.marker([(pA.lat + pB.lat) / 2, (pA.lng + pB.lng) / 2], {
+          interactive: false, icon: L.divIcon({ className: '', html: `<div class="bearing-label">${pA.name}→${pB.name}: ${info.distStr} | ${info.bearingStr}</div>`, iconSize: [140, 16] })
+        }).addTo(measureLineLayer);
+      }
+      if (shouldFit) map.fitBounds(line.getBounds(), { padding: [35, 35] });
+      document.getElementById('twoPtResult').textContent = `${pA.name} → ${pB.name} | Dist: ${info.distStr} | Brg: ${info.bearingStr} (Back: ${info.backBearingStr})`;
+    }
+    function measureTwoSavedPoints() {
+      const pA = resolveSelectedPoint(document.getElementById('ptASelect').value), pB = resolveSelectedPoint(document.getElementById('ptBSelect').value);
+      if (!pA || !pB) return alert('Select both Point A and Point B.');
+      lastMeasuredPair = { pA, pB }; drawTwoPointMeasure(pA, pB, true);
+    }
+    function clearMeasureLine() {
+      lastMeasuredPair = null; measureLineLayer.clearLayers();
+      document.getElementById('twoPtResult').textContent = 'Select two saved points to measure distance and bearing.';
+    }
+
+    function getFilteredRecords() {
+      const fTeam = document.getElementById('filterTeam').value;
+      return records.filter(r => {
+        if (fTeam !== 'ALL' && r.team !== fTeam) return false;
+        if (r.type === 'Hazard Area' || r.type === 'SHA / CHA') return document.getElementById('chkHazardArea').checked;
+        if (r.type === 'Cleared Area') return document.getElementById('chkCleared').checked;
+        if (r.type === 'Mechanical') return document.getElementById('chkMech').checked;
+        if (r.type === 'MDD / Dog') return document.getElementById('chkMDD').checked;
+        if (r.type === 'BAC') return document.getElementById('chkBAC').checked;
+        if (r.type === 'Area Reduction') return document.getElementById('chkAreaRed').checked;
+        if (r.type === 'AP Mine') return document.getElementById('chkAP').checked;
+        if (r.type === 'AT Mine') return document.getElementById('chkAT').checked;
+        if (r.type === 'UXO') return document.getElementById('chkUXO').checked;
+        return true;
+      });
+    }
+
+    function handleMarkerTapForPolygon(lat, lng, fallbackName) {
+      if (!drawingPolygon) return false;
+      const custom = document.getElementById('tpName').value.trim();
+      draftPoints.push({ lat, lng, name: custom || fallbackName || `TP${draftPoints.length + 1}` });
+      document.getElementById('tpName').value = ''; redrawDraft(); return true;
+    }
+
+    function addRecordToMap(rec) {
+      const style = getLayerStyle(rec.type), polyCoords = normalizeCoords(rec.coords);
+      const photoHtml = rec.photo ? `<img src="${rec.photo}" class="popup-img" alt="Field Photo" />` : '';
+
+      if (rec.geomType === 'polygon' && polyCoords.length >= 3) {
+        const areaSqm = rec.areaSqm || 0, areaHa = (areaSqm / 10000).toFixed(3);
+        const latLngObjs = polyCoords.map((c, idx) => ({ lat: c[0], lng: c[1], name: c[2] || `TP${idx + 1}` }));
+        const legs = getPolygonLegs(latLngObjs);
+        const legsHtml = legs.map(l => `${l.from}→${l.to}: <b>${l.distStr}</b> (${l.bearingStr})`).join('<br>');
+
+        L.polygon(latLngObjs.map(p => [p.lat, p.lng]), {
+          color: style.stroke, fillColor: style.fill, fillOpacity: style.fillOpacity, weight: style.weight, pane: style.pane
+        }).addTo(recordsLayer).bindPopup(
+          `<b>[${rec.team}] ${rec.type}</b><br><b>Area:</b> ${Math.round(areaSqm).toLocaleString()} m² (${areaHa} ha)<br>${rec.note ? '<b>Note:</b> ' + rec.note + '<br>' : ''}<div style="margin-top:4px; max-height:110px; overflow:auto;">${legsHtml}</div>${photoHtml}`
+        );
+        if (!rec.isLane) {
+          latLngObjs.forEach(pt => L.marker([pt.lat, pt.lng], { interactive: false, pane: 'paneMarkers', icon: L.divIcon({ className: '', html: `<div class="tp-label">${pt.name}</div>`, iconSize: [44, 16], iconAnchor: [22, 8] }) }).addTo(recordsLayer));
+          if (showBearingLabels) legs.forEach(leg => L.marker([leg.midLat, leg.midLng], { interactive: false, pane: 'paneMarkers', icon: L.divIcon({ className: '', html: `<div class="bearing-label">${leg.distStr} | ${leg.bearingStr}</div>`, iconSize: [90, 15] }) }).addTo(recordsLayer));
+        }
+      } else {
+        const isHazardDot = rec.type === 'AP Mine' || rec.type === 'AT Mine' || rec.type === 'UXO';
+        if (!isHazardDot && !showRedPins) return;
+        const itemStatus = rec.status || 'Pending', statusColor = itemStatus === 'Cleared' ? '#16a34a' : '#dc2626';
+        const waText = encodeURIComponent(`*${rec.team} - ${rec.type}* (${itemStatus})\nLat/Lon: ${rec.lat.toFixed(6)}, ${rec.lon.toFixed(6)}\n${rec.note ? 'Note: ' + rec.note + '\n' : ''}https://maps.google.com/?q=${rec.lat},${rec.lon}`);
+        const actionBtns = `<a class="btn-wa" href="https://wa.me/?text=${waText}" target="_blank" rel="noopener noreferrer">Share WhatsApp</a>` + (isHazardDot ? `<button class="btn-status" onclick="toggleItemStatus('${rec.id}')">${itemStatus === 'Cleared' ? 'Mark Pending' : 'Mark Cleared'}</button>` : '');
+        const photoIcon = getHazardPhotoIcon(rec.type);
+        const popupContent = `<b>${rec.tpName ? '[' + rec.tpName + '] ' : ''}${rec.team} - ${rec.type}</b> <span class="status-tag" style="background:${statusColor};">${itemStatus}</span><br><b>WGS84:</b> ${rec.lat.toFixed(6)}, ${rec.lon.toFixed(6)}<br><b>UTM 44N:</b> ${rec.utmE || 0}E, ${rec.utmN || 0}N<br>${rec.note ? '<b>Details:</b> ' + rec.note + '<br>' : ''}${photoHtml}${actionBtns}`;
+        const marker = photoIcon ? L.marker([rec.lat, rec.lon], { icon: photoIcon, pane: 'paneMarkers' }).addTo(recordsLayer) : L.circleMarker([rec.lat, rec.lon], { radius: 9, color: style.stroke, fillColor: style.fill, fillOpacity: style.fillOpacity, weight: style.weight, pane: 'paneMarkers' }).addTo(recordsLayer);
+        marker.bindPopup(popupContent);
+        marker.on('click', function(ev) { if (drawingPolygon) { L.DomEvent.stopPropagation(ev); marker.closePopup(); handleMarkerTapForPolygon(rec.lat, rec.lon, rec.tpName || ''); } });
+        if (rec.tpName) marker.bindTooltip(rec.tpName, { permanent: true, direction: 'top', className: 'tp-label' });
+      }
+    }
+
+    function refreshAll() {
+      updateSiteFilterDropdown();
+      recordsLayer.clearLayers();
+      const filtered = getFilteredRecords();
+      const order = { 'Hazard Area': 1, 'SHA / CHA': 1, 'Cleared Area': 2, 'Mechanical': 2, 'MDD / Dog': 2, 'BAC': 2, 'Area Reduction': 2 };
+      filtered.slice().sort((a, b) => (order[a.type] || 3) - (order[b.type] || 3)).forEach(addRecordToMap);
+      renderAllPointBearings(filtered); renderLog(filtered); updateTwoPointDropdowns(); updateSummaryStrip(filtered);
+    }
+
+    function renderLog(list) {
+      const logEl = document.getElementById('log');
+      if (!list.length) { logEl.innerHTML = 'No records to display.'; return; }
+      logEl.innerHTML = list.slice().reverse().map(r => {
+        const delBtn = `<button class="btn-del" onclick="deleteRecord('${r.id}')">Delete</button>`;
+        const thumb = r.photo ? `<img src="${r.photo}" class="thumb-img" alt="Photo" />` : '';
+        if (r.geomType === 'polygon') {
+          const ha = ((r.areaSqm || 0) / 10000).toFixed(3);
+          return `<div class="log-item"><div>■ <b>[${r.team}] ${r.type}</b>${r.isLane ? ' (Lane)' : ''} | <b>Area:</b> ${Math.round(r.areaSqm || 0)} m² (${ha} ha) ${r.note ? '| ' + r.note : ''}${thumb}</div>${delBtn}</div>`;
+        }
+        const st = r.status || 'Pending';
+        return `<div class="log-item"><div>• <b>${r.tpName ? '[' + r.tpName + '] ' : ''}[${r.team}] ${r.type}</b> <span class="status-tag ${st === 'Cleared' ? 'st-cleared' : 'st-pending'}">${st}</span> | <b>WGS84:</b> ${Number(r.lat).toFixed(5)}, ${Number(r.lon).toFixed(5)}<br><span style="color:#555;">${r.note ? r.note : ''}</span>${thumb}</div>${delBtn}</div>`;
+      }).join('');
+    }
+
+    refreshAll();
+
+    function jumpToGridOnly() {
+      const v1 = parseFloat(document.getElementById('easting').value), v2 = parseFloat(document.getElementById('northing').value);
+      if (isNaN(v1) || isNaN(v2)) return alert('Enter valid coordinates.');
+      const [lon, lat] = inputCoordsToLonLat(v1, v2);
+      radialPreviewLayer.clearLayers();
+      L.circleMarker([lat, lon], { radius: 10, color: '#fff', weight: 3, fillColor: '#ef4444', fillOpacity: 0.9 }).bindTooltip(`Target: ${v1}, ${v2}`, { permanent: true, direction: 'top', className: 'tp-label' }).addTo(radialPreviewLayer);
+      map.setView([lat, lon], 17); fixMapSize();
+    }
+
+    function getStartLatLonForRadial() {
+      const mode = document.getElementById('radialFrom').value;
+      if (mode === 'LAST') {
+        for (let i = records.length - 1; i >= 0; i--) {
+          const r = records[i];
+          if (r.geomType !== 'polygon' && typeof r.lat === 'number') return { lat: r.lat, lon: r.lon, label: r.tpName || `${r.team} Point` };
+          const polyCoords = normalizeCoords(r.coords);
+          if (polyCoords.length) { const lastC = polyCoords[polyCoords.length - 1]; return { lat: lastC[0], lon: lastC[1], label: lastC[2] || 'Last Poly Pt' }; }
+        }
+        return { error: 'No saved point found.' };
+      }
+      if (mode === 'MAP_CENTER') { const c = map.getCenter(); return { lat: c.lat, lon: c.lng, label: 'Map Center' }; }
+      const v1 = parseFloat(document.getElementById('easting').value), v2 = parseFloat(document.getElementById('northing').value);
+      if (isNaN(v1) || isNaN(v2)) return { error: 'Enter coordinates first.' };
+      const [lon, lat] = inputCoordsToLonLat(v1, v2);
+      return { lat, lon, label: document.getElementById('tpName').value.trim() || 'Start Pt' };
+    }
+
+    function onRadialFromChange() {
+      if (document.getElementById('radialFrom').value === 'LAST') {
+        const s = getStartLatLonForRadial();
+        if (!s.error) document.getElementById('calcResult').textContent = `Start: ${s.label} (${s.lat.toFixed(5)}, ${s.lon.toFixed(5)})`;
+      }
+    }
+
+    function calculateRadialTarget() {
+      const start = getStartLatLonForRadial(); if (start.error) return { error: start.error };
+      const bearingDeg = parseFloat(document.getElementById('radialBearing').value), distM = parseFloat(document.getElementById('radialDist').value);
+      if (isNaN(bearingDeg) || isNaN(distM) || distM <= 0) return { error: 'Enter valid Bearing (°) and Distance (m).' };
+      const R = 6378137, rad = Math.PI / 180;
+      const lat1 = start.lat * rad, lon1 = start.lon * rad, brng = bearingDeg * rad;
+      const lat2 = Math.asin(Math.sin(lat1) * Math.cos(distM / R) + Math.cos(lat1) * Math.sin(distM / R) * Math.cos(brng));
+      const lon2 = lon1 + Math.atan2(Math.sin(brng) * Math.sin(distM / R) * Math.cos(lat1), Math.cos(distM / R) - Math.sin(lat1) * Math.sin(lat2));
+      return { start, targetLat: lat2 / rad, targetLon: lon2 / rad, bearingStr: String(Math.round(bearingDeg) % 360).padStart(3, '0') + '°', distM };
+    }
+
+    function previewRadialPoint() {
+      const res = calculateRadialTarget(); if (res.error) return alert(res.error);
+      radialPreviewLayer.clearLayers();
+      L.polyline([[res.start.lat, res.start.lon], [res.targetLat, res.targetLon]], { color: '#38bdf8', dashArray: '6,4', weight: 2.5 }).addTo(radialPreviewLayer);
+      L.circleMarker([res.targetLat, res.targetLon], { radius: 7, color: '#0f172a', fillColor: '#38bdf8', fillOpacity: 1 }).bindTooltip(`${res.distM.toFixed(1)}m @ ${res.bearingStr}`, { permanent: true, direction: 'top', className: 'tp-label' }).addTo(radialPreviewLayer);
+      map.setView([res.targetLat, res.targetLon], Math.max(map.getZoom(), 16)); fixMapSize();
+      document.getElementById('calcResult').textContent = `Target: ${res.targetLat.toFixed(6)}, ${res.targetLon.toFixed(6)} | Dist: ${res.distM.toFixed(1)}m | Brg: ${res.bearingStr}`;
+    }
+
+    function saveRadialPoint() {
+      const res = calculateRadialTarget(); if (res.error) return alert(res.error);
+      const existingNote = document.getElementById('note').value.trim(), radialNote = `From ${res.start.label}: ${res.distM.toFixed(1)}m @ ${res.bearingStr}`;
+      document.getElementById('note').value = existingNote ? `${existingNote} (${radialNote})` : radialNote;
+      savePoint(res.targetLat, res.targetLon, document.getElementById('tpName').value.trim());
+      radialPreviewLayer.clearLayers();
+    }
+
+    function addRadialToPolygon() {
+      const res = calculateRadialTarget(); if (res.error) return alert(res.error);
+      if (!drawingPolygon) { drawingPolygon = true; draftPoints = []; }
+      if (!draftPoints.length) draftPoints.push({ lat: res.start.lat, lng: res.start.lon, name: document.getElementById('tpName').value.trim() || 'TP1' });
+      draftPoints.push({ lat: res.targetLat, lng: res.targetLon, name: document.getElementById('tpName').value.trim() || `TP${draftPoints.length + 1}` });
+      document.getElementById('tpName').value = ''; radialPreviewLayer.clearLayers();
+      map.setView([res.targetLat, res.targetLon], Math.max(map.getZoom(), 16)); redrawDraft();
+    }
+
+    let drawingPolygon = false, draftPoints = [], draftLayer = L.layerGroup().addTo(map);
+    function buildAutoPolygonFromSavedPoints() {
+      const pts = records.filter(r => r.geomType !== 'polygon' && typeof r.lat === 'number').map((r, idx) => ({ lat: r.lat, lng: r.lon, name: r.tpName || `TP${idx + 1}` }));
+      if (pts.length < 3) return alert('At least 3 saved points are required.');
+      drawingPolygon = true; draftPoints = pts; redrawDraft();
+      map.fitBounds(L.polygon(pts.map(p => [p.lat, p.lng])).getBounds(), { padding: [30, 30] });
+    }
+
+    function updateDrawButtons() {
+      document.getElementById('drawPolyBtn').style.display = drawingPolygon ? 'none' : 'inline-block';
+      document.getElementById('finishPolyBtn').style.display = drawingPolygon ? 'inline-block' : 'none';
+      document.getElementById('finishLaneBtn').style.display = drawingPolygon ? 'inline-block' : 'none';
+      document.getElementById('undoPolyBtn').style.display = drawingPolygon ? 'inline-block' : 'none';
+      document.getElementById('cancelPolyBtn').style.display = drawingPolygon ? 'inline-block' : 'none';
+      const info = document.getElementById('draftInfo');
+      info.style.display = drawingPolygon ? 'block' : 'none';
+      const legs = getPolygonLegs(draftPoints);
+      info.textContent = `${draftPoints.length} points marked` + (legs.length ? ' — ' + legs.map(l => `${l.from}→${l.to}: ${l.distStr} @ ${l.bearingStr}`).join(', ') : '');
+    }
+
+    function redrawDraft() {
+      draftLayer.clearLayers();
+      draftPoints.forEach((pt, idx) => L.marker([pt.lat, pt.lng], { interactive: false, icon: L.divIcon({ className: '', html: `<div class="tp-label">${pt.name || `TP${idx + 1}`}</div>`, iconSize: [44, 16], iconAnchor: [22, 8] }) }).addTo(draftLayer));
+      if (draftPoints.length >= 2) L.polyline(draftPoints.map(p => [p.lat, p.lng]), { color: '#f59e0b', dashArray: '5,5', weight: 2.5, interactive: false }).addTo(draftLayer);
+      if (draftPoints.length >= 3) L.polygon(draftPoints.map(p => [p.lat, p.lng]), { color: '#f59e0b', fillColor: '#ff9800', fillOpacity: 0.25, weight: 2, interactive: false }).addTo(draftLayer);
+      if (showBearingLabels) getPolygonLegs(draftPoints).forEach(leg => L.marker([leg.midLat, leg.midLng], { interactive: false, icon: L.divIcon({ className: '', html: `<div class="bearing-label">${leg.distStr} | ${leg.bearingStr}</div>`, iconSize: [90, 15] }) }).addTo(draftLayer));
+      updateDrawButtons();
+    }
+
+    function startPolygon() { drawingPolygon = true; draftPoints = []; draftLayer.clearLayers(); updateDrawButtons(); }
+    function addGridVertex() {
+      const v1 = parseFloat(document.getElementById('easting').value), v2 = parseFloat(document.getElementById('northing').value);
+      if (isNaN(v1) || isNaN(v2)) return alert('Enter valid coordinates.');
+      const [lon, lat] = inputCoordsToLonLat(v1, v2);
+      if (!drawingPolygon) { drawingPolygon = true; draftPoints = []; }
+      draftPoints.push({ lat, lng: lon, name: document.getElementById('tpName').value.trim() || `TP${draftPoints.length + 1}` });
+      map.setView([lat, lon], Math.max(map.getZoom(), 16)); redrawDraft();
+      document.getElementById('tpName').value = ''; document.getElementById('easting').value = ''; document.getElementById('northing').value = '';
+    }
+    function undoLastVertex() { if (draftPoints.length) { draftPoints.pop(); redrawDraft(); } }
+    function cancelPolygon() { drawingPolygon = false; draftPoints = []; draftLayer.clearLayers(); updateDrawButtons(); }
+
+    function finishPolygon() {
+      if (draftPoints.length < 3) return alert('Add at least 3 points.');
+      const legs = getPolygonLegs(draftPoints).map(l => ({ from: l.from, to: l.to, distM: Number(l.distM.toFixed(1)), bearing: l.bearingStr }));
+      persistNewRecord({
+        id: Date.now() + '-' + Math.random().toString(36).slice(2, 6), geomType: 'polygon', isLane: false,
+        team: document.getElementById('team').value.trim() || 'Default Site', type: document.getElementById('type').value,
+        note: document.getElementById('note').value.trim(), photo: pendingPhotoDataUrl || '',
+        coords: draftPoints.map(p => [p.lat, p.lng, p.name || '']), legs, areaSqm: computeAreaSqm(draftPoints), time: new Date().toISOString()
+      });
+      document.getElementById('note').value = ''; document.getElementById('itemModel').value = ''; clearPendingPhoto(); cancelPolygon();
+    }
+
+    function finishLane() {
+      if (draftPoints.length < 2) return alert('Add at least 2 points for a lane.');
+      const widthM = parseFloat(document.getElementById('laneWidth').value) || 2;
+      let totalLen = 0;
+      for (let i = 0; i < draftPoints.length - 1; i++) totalLen += computeLegBearingAndDistance(draftPoints[i], draftPoints[i + 1]).distM;
+      const lanePoly = buildLanePolygon(draftPoints, widthM);
+      const selectedType = document.getElementById('type').value;
+      const saveType = selectedType === 'Hazard Area' ? 'Cleared Area' : selectedType;
+      const existingNote = document.getElementById('note').value.trim();
+      const laneNote = `${widthM}m Lane | Length: ${totalLen.toFixed(1)}m` + (existingNote ? ` | ${existingNote}` : '');
+      persistNewRecord({
+        id: Date.now() + '-' + Math.random().toString(36).slice(2, 6), geomType: 'polygon', isLane: true,
+        team: document.getElementById('team').value.trim() || 'Default Site', type: saveType,
+        note: laneNote, photo: pendingPhotoDataUrl || '',
+        coords: lanePoly.map(p => [p.lat, p.lng, p.name || '']), areaSqm: computeAreaSqm(lanePoly), time: new Date().toISOString()
+      });
+      document.getElementById('note').value = ''; document.getElementById('itemModel').value = ''; clearPendingPhoto(); cancelPolygon();
+    }
+
+    function savePoint(lat, lon, customTpName) {
+      const [easting, northing] = typeof proj4 !== 'undefined' ? proj4("EPSG:4326", "EPSG:5234", [lon, lat]) : [0, 0];
+      const utm = getUTMDetails(lat, lon);
+      persistNewRecord({
+        id: Date.now() + '-' + Math.random().toString(36).slice(2, 6), geomType: 'point', tpName: customTpName || document.getElementById('tpName').value.trim(),
+        team: document.getElementById('team').value.trim() || 'Default Site', type: document.getElementById('type').value, status: 'Pending',
+        note: document.getElementById('note').value.trim(), photo: pendingPhotoDataUrl || '', lat, lon, easting, northing,
+        utmE: utm.utmE, utmN: utm.utmN, grid6: utm.grid6, grid8: utm.grid8, time: new Date().toISOString()
+      });
+      document.getElementById('tpName').value = ''; document.getElementById('note').value = ''; document.getElementById('itemModel').value = ''; clearPendingPhoto();
+    }
+
+    map.on('click', function(e) {
+      if (drawingPolygon) {
+        draftPoints.push({ lat: e.latlng.lat, lng: e.latlng.lng, name: document.getElementById('tpName').value.trim() || `TP${draftPoints.length + 1}` });
+        document.getElementById('tpName').value = ''; redrawDraft();
+      } else savePoint(e.latlng.lat, e.latlng.lng);
+    });
+
+    function goGrid() {
+      const v1 = parseFloat(document.getElementById('easting').value), v2 = parseFloat(document.getElementById('northing').value);
+      if (isNaN(v1) || isNaN(v2)) return alert('Enter valid coordinates.');
+      const [lon, lat] = inputCoordsToLonLat(v1, v2);
+      map.setView([lat, lon], 16); fixMapSize(); savePoint(lat, lon, document.getElementById('tpName').value.trim());
+      document.getElementById('easting').value = ''; document.getElementById('northing').value = '';
+    }
+
+    function locateMe() {
+      if (!navigator.geolocation) return alert('GPS not supported.');
+      navigator.geolocation.getCurrentPosition(pos => {
+        map.setView([pos.coords.latitude, pos.coords.longitude], 17); fixMapSize(); savePoint(pos.coords.latitude, pos.coords.longitude);
+      }, () => alert('Unable to get GPS location.'));
+    }
+
+    function printMapReport() {
+      document.getElementById('printMeta').textContent = `Team/Site: ${document.getElementById('filterTeam').value} | Date: ${new Date().toLocaleString()}`;
+      map.invalidateSize(); setTimeout(() => window.print(), 300);
+    }
+
+    function triggerImport() { document.getElementById('importFileInput').click(); }
+    function inferHazardTypeFromText(text) {
+      const t = (text || '').toLowerCase();
+      if (t.includes('mech')) return 'Mechanical';
+      if (t.includes('mdd') || t.includes('dog')) return 'MDD / Dog';
+      if (t.includes('bac')) return 'BAC';
+      if (t.includes('reduction')) return 'Area Reduction';
+      if (t.includes('cleared') || t.includes('lane')) return 'Cleared Area';
+      if (t.includes('uxo')) return 'UXO';
+      if (t.includes('at mine') || /\bat\b/.test(t)) return 'AT Mine';
+      if (t.includes('ap mine') || /\bap\b/.test(t)) return 'AP Mine';
+      if (t.includes('hazard') || t.includes('sha') || t.includes('cha')) return 'Hazard Area';
+      return document.getElementById('type').value;
+    }
+
+    function handleImportFile(event) {
+      const file = event.target.files && event.target.files[0]; if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        const content = e.target.result || ''; let importedCount = 0; const team = document.getElementById('team').value.trim() || 'Default Site';
+        try {
+          if (file.name.toLowerCase().endsWith('.json') || file.name.toLowerCase().endsWith('.geojson') || content.trim().startsWith('{')) {
+            const gj = JSON.parse(content);
+            const feats = gj.type === 'FeatureCollection' ? (gj.features || []) : (gj.type === 'Feature' ? [gj] : []);
+            feats.forEach(f => {
+              const geom = f.geometry || {}, props = f.properties || {};
+              const recType = props.type || inferHazardTypeFromText(`${props.name || ''} ${props.note || ''}`);
+              if (geom.type === 'Point' && Array.isArray(geom.coordinates)) {
+                const lon = Number(geom.coordinates[0]), lat = Number(geom.coordinates[1]);
+                const [easting, northing] = typeof proj4 !== 'undefined' ? proj4("EPSG:4326", "EPSG:5234", [lon, lat]) : [0, 0];
+                const utm = getUTMDetails(lat, lon);
+                persistNewRecord({ id: Date.now() + '-' + Math.random().toString(36).slice(2, 6), geomType: 'point', tpName: props.tp_name || props.name || '', team: props.team || team, type: recType, status: props.status || 'Pending', note: props.note || props.name || file.name, photo: '', lat, lon, easting, northing, utmE: utm.utmE, utmN: utm.utmN, grid6: utm.grid6, grid8: utm.grid8, time: new Date().toISOString() });
+                importedCount++;
+              } else if (geom.type === 'Polygon' && Array.isArray(geom.coordinates) && geom.coordinates[0]) {
+                const ring = geom.coordinates[0].slice();
+                if (ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1]) ring.pop();
+                const pts = ring.map((c, idx) => ({ lat: Number(c[1]), lng: Number(c[0]), name: `TP${idx + 1}` }));
+                if (pts.length >= 3) {
+                  persistNewRecord({ id: Date.now() + '-' + Math.random().toString(36).slice(2, 6), geomType: 'polygon', team: props.team || team, type: recType, note: props.note || props.name || file.name, photo: '', coords: pts.map(p => [p.lat, p.lng, p.name]), areaSqm: computeAreaSqm(pts), time: new Date().toISOString() });
+                  importedCount++;
+                }
+              }
+            });
+          } else {
+            const xml = new DOMParser().parseFromString(content, 'text/xml');
+            Array.from(xml.getElementsByTagName('Placemark')).forEach(pm => {
+              const pmName = pm.getElementsByTagName('name')[0]?.textContent.trim() || '', pmDesc = pm.getElementsByTagName('description')[0]?.textContent.trim() || '';
+              const recType = inferHazardTypeFromText(`${pmName} ${pmDesc}`);
+              const polyEl = pm.getElementsByTagName('Polygon')[0]?.getElementsByTagName('coordinates')[0], ptEl = pm.getElementsByTagName('Point')[0]?.getElementsByTagName('coordinates')[0];
+              if (polyEl) {
+                const pts = polyEl.textContent.trim().split(/\s+/).map((pair, idx) => { const p = pair.split(','); return { lng: parseFloat(p[0]), lat: parseFloat(p[1]), name: `TP${idx + 1}` }; }).filter(p => !isNaN(p.lat));
+                if (pts.length > 1 && pts[0].lat === pts[pts.length - 1].lat && pts[0].lng === pts[pts.length - 1].lng) pts.pop();
+                if (pts.length >= 3) {
+                  persistNewRecord({ id: Date.now() + '-' + Math.random().toString(36).slice(2, 6), geomType: 'polygon', team, type: recType, note: [pmName, pmDesc].filter(Boolean).join(' - ') || file.name, photo: '', coords: pts.map(p => [p.lat, p.lng, p.name]), areaSqm: computeAreaSqm(pts), time: new Date().toISOString() });
+                  importedCount++;
+                }
+              } else if (ptEl) {
+                const p = ptEl.textContent.trim().split(','), lon = parseFloat(p[0]), lat = parseFloat(p[1]);
+                if (!isNaN(lat) && !isNaN(lon)) {
+                  const [easting, northing] = typeof proj4 !== 'undefined' ? proj4("EPSG:4326", "EPSG:5234", [lon, lat]) : [0, 0];
+                  const utm = getUTMDetails(lat, lon);
+                  persistNewRecord({ id: Date.now() + '-' + Math.random().toString(36).slice(2, 6), geomType: 'point', tpName: pmName.slice(0, 12), team, type: recType, status: 'Pending', note: [pmName, pmDesc].filter(Boolean).join(' - ') || file.name, photo: '', lat, lon, easting, northing, utmE: utm.utmE, utmN: utm.utmN, grid6: utm.grid6, grid8: utm.grid8, time: new Date().toISOString() });
+                  importedCount++;
+                }
+              }
+            });
+          }
+          alert(importedCount ? `${importedCount} records imported successfully.` : 'No valid records found.');
+        } catch (err) { alert('Import error: ' + err.message); }
+        event.target.value = '';
+      };
+      reader.readAsText(file);
+    }
+
+    function downloadFile(content, filename, mimeType) {
+      const url = URL.createObjectURL(new Blob([content], { type: mimeType }));
+      const a = document.createElement('a'); a.href = url; a.download = filename; a.click(); URL.revokeObjectURL(url);
+    }
+    function exportCSV() {
+      if (!records.length) return alert('No data to export.');
+      const header = 'id,tp_name,geom_type,team,type,status,lat,lon,utm_easting,utm_northing,area_sqm,note,time\n';
+      const rows = records.map(r => `"${r.id}","${r.tpName || ''}","${r.geomType || 'point'}","${r.team}","${r.type}","${r.status || 'Pending'}",${r.lat || ''},${r.lon || ''},${r.utmE || ''},${r.utmN || ''},${r.areaSqm ? Number(r.areaSqm).toFixed(1) : ''},"${(r.note || '').replace(/"/g, '""')}","${r.time}"`).join('\n');
+      downloadFile(header + rows, 'demining_global_data.csv', 'text/csv;charset=utf-8;');
+    }
+    function exportGeoJSON() {
+      if (!records.length) return alert('No data to export.');
+      const features = records.map(r => {
+        const polyCoords = normalizeCoords(r.coords);
+        if (r.geomType === 'polygon' && polyCoords.length) {
+          const ring = polyCoords.map(c => [c[1], c[0]]); ring.push(ring[0]);
+          return { type: "Feature", properties: { id: r.id, team: r.team, type: r.type, area_sqm: Math.round(r.areaSqm || 0), note: r.note || '', time: r.time }, geometry: { type: "Polygon", coordinates: [ring] } };
+        }
+        return { type: "Feature", properties: { id: r.id, tp_name: r.tpName || '', team: r.team, type: r.type, status: r.status || 'Pending', note: r.note || '', time: r.time }, geometry: { type: "Point", coordinates: [r.lon, r.lat] } };
+      });
+      downloadFile(JSON.stringify({ type: "FeatureCollection", features }, null, 2), 'demining_global_data.geojson', 'application/geo+json');
+    }
+    function exportKML() {
+      if (!records.length) return alert('No data to export.');
+      const placemarks = records.map(r => {
+        const name = `${r.tpName ? r.tpName + ' - ' : ''}${r.team} - ${r.type}`, polyCoords = normalizeCoords(r.coords);
+        if (r.geomType === 'polygon' && polyCoords.length) {
+          const ring = [...polyCoords, polyCoords[0]].map(c => `${c[1]},${c[0]},0`).join(' ');
+          return `<Placemark><name>${name}</name><description>${r.note || ''}</description><Polygon><outerBoundaryIs><LinearRing><coordinates>${ring}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`;
+        }
+        return `<Placemark><name>${name}</name><description>${r.note || ''} (${r.status || 'Pending'})</description><Point><coordinates>${r.lon},${r.lat},0</coordinates></Point></Placemark>`;
+      }).join('\n');
+      downloadFile(`<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Demining Field Data</name>\n${placemarks}\n</Document></kml>`, 'demining_global_data.kml', 'application/vnd.google-earth.kml+xml');
+    }
+  </script>
+</body>
+</html>
